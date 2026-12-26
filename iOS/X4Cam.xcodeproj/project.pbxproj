@@ -24,14 +24,15 @@
  A00000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {
      PRODUCT_BUNDLE_IDENTIFIER = "local.x4abdo.X4Cam";
      PRODUCT_NAME = "X4Cam";
-     MARKETING_VERSION = "1.2";
-     CURRENT_PROJECT_VERSION = "3";
+     MARKETING_VERSION = "1.3";
+     CURRENT_PROJECT_VERSION = "4";
      SWIFT_VERSION = "5.0";
      SWIFT_OBJC_BRIDGING_HEADER = "App/Bridge.h";
      TARGETED_DEVICE_FAMILY = "1";
      CODE_SIGN_STYLE = "Automatic";
      SUPPORTED_PLATFORMS = "iphoneos";
      GENERATE_INFOPLIST_FILE = "YES";
+     INFOPLIST_FILE = App/Info.plist;
      INFOPLIST_KEY_NSCameraUsageDescription = "Stream camera video to your paired computer.";
      INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to X4Cam Studio on your computer.";
      INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
@@ -48,14 +49,15 @@
  A00000000000000000000019 = {isa = XCBuildConfiguration; buildSettings = {
      PRODUCT_BUNDLE_IDENTIFIER = "local.x4abdo.X4Cam";
      PRODUCT_NAME = "X4Cam";
-     MARKETING_VERSION = "1.2";
-     CURRENT_PROJECT_VERSION = "3";
+     MARKETING_VERSION = "1.3";
+     CURRENT_PROJECT_VERSION = "4";
      SWIFT_VERSION = "5.0";
      SWIFT_OBJC_BRIDGING_HEADER = "App/Bridge.h";
      TARGETED_DEVICE_FAMILY = "1";
      CODE_SIGN_STYLE = "Automatic";
      SUPPORTED_PLATFORMS = "iphoneos";
      GENERATE_INFOPLIST_FILE = "YES";
+     INFOPLIST_FILE = App/Info.plist;
      INFOPLIST_KEY_NSCameraUsageDescription = "Stream camera video to your paired computer.";
      INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to X4Cam Studio on your computer.";
      INFOPLIST_KEY_UILaunchScreen_Generation = "YES";

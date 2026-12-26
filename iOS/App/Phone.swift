@@ -3,11 +3,60 @@ import AVFoundation
 import Network
 import UIKit
 import Vision
+import Security
+
+private enum PairingStore {
+    static var item: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "local.x4cam.studio.v3",
+         kSecAttrAccount as String: "desktop"]
+    }
+    static func read() -> Data? {
+        var query = item
+        query[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data, data.count == 48 else { return nil }
+        return data
+    }
+    static func remember(_ data: Data) -> Bool {
+        var entry = item
+        entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        entry[kSecValueData as String] = data
+        return SecItemAdd(entry as CFDictionary, nil) == errSecSuccess
+    }
+    static func remove() -> Bool {
+        let result = SecItemDelete(item as CFDictionary)
+        return result == errSecSuccess || result == errSecItemNotFound
+    }
+}
+
 
 final class Phone: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     @Published var status = "Camera off"
     @Published var active = false
     @Published var live = false
+    @Published var paired = false
+    private var remembered: Data?
+    private var identity = Data()
+    override init() {
+        super.init()
+        queue.async {
+            let found = PairingStore.read() != nil
+            DispatchQueue.main.async { self.paired = found }
+        }
+    }
+    func forget() {
+        queue.async {
+            guard self.listener == nil else { return }
+            guard PairingStore.remove() else {
+                self.update("Unable to remove pairing", active: false)
+                return
+            }
+            self.remembered = nil
+            DispatchQueue.main.async { self.paired = false; self.status = "Camera off" }
+        }
+    }
     @Published var code = ""
     @Published var address = ""
     let capture = AVCaptureSession()
@@ -85,15 +134,20 @@ final class Phone: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuf
             let p = NWParameters(tls: nil, tcp: tcp)
             p.allowLocalEndpointReuse = true
             let server = try NWListener(using: p, on: 49174)
+            remembered = PairingStore.read()
+            identity = remembered.map { Data($0.prefix(16)) } ?? Data(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16).utf8)
+            let name = "X4Cam-" + String(decoding: identity, as: UTF8.self)
+            server.service = NWListener.Service(name: name, type: "_x4cam._tcp")
             listener = server
             failed = 0
             token = String(format: "%06d", Int.random(in: 0...999999))
-            let pin = token
-            DispatchQueue.main.async { self.code = pin; self.address = Self.wifi() }
+            let trusted = remembered != nil
+            let pin = trusted ? "" : token
+            DispatchQueue.main.async { self.paired = trusted; self.code = pin; self.address = Self.wifi() }
             server.stateUpdateHandler = { [weak self, weak server] state in
                 guard let self = self, let server = server, self.listener === server else { return }
                 switch state {
-                case .ready: self.update("Waiting for desktop")
+                case .ready: self.update(trusted ? "Waiting for paired PC" : "Ready to pair")
                 case .failed(let error):
                     self.clear()
                     self.listener = nil
@@ -122,11 +176,19 @@ final class Phone: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuf
     }
     private func handshake(_ c: NWConnection) {
         var hello = [UInt8](repeating: 0, count: 33)
-        pending = x4_begin(Array(token.utf8), &hello)
-        c.send(content: Data(hello), completion: .idempotent)
+        if let record = remembered {
+            pending = x4_resume(Array(record.suffix(32)), &hello)
+        } else {
+            pending = x4_begin(Array(token.utf8), &hello)
+        }
+        var greeting = Data("X4C3".utf8)
+        greeting.append(identity)
+        greeting.append(remembered == nil ? 0 : 1)
+        greeting.append(contentsOf: hello)
+        c.send(content: greeting, completion: .idempotent)
         c.receive(minimumIncompleteLength: 53, maximumLength: 53) { [weak self] data, _, _, _ in
             guard let self = self, self.peer === c, let p = self.pending else { return }
-            guard let data = data, data.count == 53 else { self.clear(); self.update("Incomplete pairing"); return }
+            guard let data = data, data.count == 53 else { self.clear(); self.update(self.remembered == nil ? "Ready to pair" : "Waiting for paired PC"); return }
             var cfg = [UInt8](repeating: 0, count: 4)
             self.pending = nil
             self.cipher = x4_start(p, Array(data), &cfg)
@@ -137,14 +199,50 @@ final class Phone: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBuf
                     self.listener?.cancel()
                     self.listener = nil
                     self.update("Too many attempts. Start sharing for a new PIN.", active: false)
-                } else { self.update("Incorrect PIN") }
+                } else { self.update(self.remembered == nil ? "Incorrect PIN" : "Pairing changed. Forget this PC and pair again.") }
                 return
             }
             self.failed = 0
-            self.readControls(c)
-            do { try self.configure(cfg, c) }
-            catch { self.reject(error.localizedDescription, c) }
+            if self.remembered != nil {
+                self.send(Data("BACK".utf8), c) {}
+                self.stream(cfg, c)
+                return
+            }
+            // The short PIN is only used for this initial authenticated exchange.
+            var secret = [UInt8](repeating: 0, count: 32)
+            guard SecRandomCopyBytes(kSecRandomDefault, secret.count, &secret) == errSecSuccess else {
+                self.reject("Could not generate pairing credentials", c)
+                return
+            }
+            let record = self.identity + Data(secret)
+            self.send(Data("PAIR".utf8) + record, c) {}
+            c.receive(minimumIncompleteLength: 32, maximumLength: 32) { [weak self] reply, _, _, _ in
+                guard let self = self, self.peer === c, let cipher = self.cipher else { return }
+                var ack = [UInt8](repeating: 0, count: 16)
+                guard let reply = reply, reply.count == 32, x4_control(cipher, Array(reply), &ack) == 1,
+                      ack == Array("X4CAM-TRUSTED-V3".utf8) else {
+                    self.clear()
+                    self.update("Ready to pair")
+                    return
+                }
+                guard PairingStore.remember(record) else {
+                    self.reject("Could not save pairing in iPhone Keychain", c)
+                    return
+                }
+                self.remembered = record
+                DispatchQueue.main.async { self.paired = true; self.code = "" }
+                self.send(Data("SAVED".utf8), c) {}
+                self.stream(cfg, c)
+            }
+            self.queue.asyncAfter(deadline: .now() + 6) {
+                if self.peer === c && self.remembered == nil { self.clear(); self.update("Ready to pair") }
+            }
         }
+    }
+    private func stream(_ cfg: [UInt8], _ c: NWConnection) {
+        readControls(c)
+        do { try configure(cfg, c) }
+        catch { reject(error.localizedDescription, c) }
     }
     private func reject(_ message: String, _ c: NWConnection) {
         guard peer === c else { return }

@@ -55,7 +55,14 @@ pub fn finish(p: Pending, hello: &[u8]) -> Option<Session> {
 // All pointers owned by the serial iOS capture queue. Every start consumes its pending exchange.
 #[no_mangle]
 pub unsafe extern "C" fn x4_begin(code: *const u8, hello: *mut u8) -> *mut Pending {
-    let (pending, msg) = begin(slice::from_raw_parts(code, 6), false);
+    start_phone(slice::from_raw_parts(code, 6), hello)
+}
+#[no_mangle]
+pub unsafe extern "C" fn x4_resume(secret: *const u8, hello: *mut u8) -> *mut Pending {
+    start_phone(slice::from_raw_parts(secret, 32), hello)
+}
+unsafe fn start_phone(secret: &[u8], hello: *mut u8) -> *mut Pending {
+    let (pending, msg) = begin(secret, false);
     assert_eq!(msg.len(), 33);
     hello.copy_from_nonoverlapping(msg.as_ptr(), 33);
     Box::into_raw(Box::new(pending))

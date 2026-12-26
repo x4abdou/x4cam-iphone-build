@@ -26,6 +26,7 @@ private let fog = Color(red: 0.68, green: 0.68, blue: 0.76)
 
 private struct Dashboard: View {
     @ObservedObject var phone: Phone
+    @State private var confirmForget = false
 
     var header: some View {
         HStack(spacing: 9) {
@@ -57,6 +58,10 @@ private struct Dashboard: View {
 
     var pairing: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if phone.paired {
+                Label("Paired with Studio", systemImage: "checkmark.shield.fill").foregroundStyle(.mint)
+                Text("Open Studio on your paired PC. Auto prefers USB when connected.").font(.subheadline).foregroundStyle(fog)
+            } else {
             Label("Pairing PIN", systemImage: "lock").font(.subheadline.weight(.medium)).foregroundStyle(fog)
             HStack(spacing: 5) {
                 ForEach(0..<6, id: \.self) { n in
@@ -67,6 +72,7 @@ private struct Dashboard: View {
                         .background(iris.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                 }
             }.accessibilityElement(children: .ignore).accessibilityLabel(Text(phone.code.map { String($0) }.joined(separator: " ")))
+            }
             Divider()
             HStack {
                 Label("Wi-Fi", systemImage: "wifi").foregroundStyle(fog)
@@ -105,11 +111,15 @@ private struct Dashboard: View {
             } else if phone.active {
                 Text(phone.status).font(.headline)
                 pairing
-                if !wide { Text("Enter the PIN in X4Cam Studio on your PC. For Wi-Fi, enter the address too.").font(.subheadline).foregroundStyle(fog) }
+                if !wide && !phone.paired { Text("Choose Auto in Studio and enter this PIN once. Only pair with your own PC.").font(.subheadline).foregroundStyle(fog) }
             } else {
                 Text("Connect to Studio").font(.title2.bold())
                 Label("Join the same Wi-Fi as your PC or connect with a USB cable.", systemImage: "cable.connector").foregroundStyle(fog)
-                Label("Start sharing and enter the PIN in X4Cam Studio.", systemImage: "lock").foregroundStyle(fog)
+                if phone.paired {
+                    Label("Your PC will reconnect when you start sharing.", systemImage: "checkmark.shield").foregroundStyle(.mint)
+                } else {
+                    Label("Start sharing and enter the PIN once in X4Cam Studio.", systemImage: "lock").foregroundStyle(fog)
+                }
                 if phone.status != "Camera off" { Text(phone.status).font(.subheadline).foregroundStyle(.orange) }
             }
             Button {
@@ -120,6 +130,14 @@ private struct Dashboard: View {
                     .foregroundStyle(phone.active ? Color(red: 1, green: 0.56, blue: 0.57) : ink)
                     .background(phone.active ? Color.red.opacity(0.15) : iris, in: RoundedRectangle(cornerRadius: 15))
             }.buttonStyle(.plain)
+            if phone.paired && !phone.active {
+                Button("Forget paired PC") { confirmForget = true }
+                    .foregroundStyle(iris)
+                    .confirmationDialog("Require a new PIN next time?", isPresented: $confirmForget) {
+                        Button("Forget PC", role: .destructive) { phone.forget() }
+                        Button("Cancel", role: .cancel) {}
+                    }
+            }
         }
     }
 
