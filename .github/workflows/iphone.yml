@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   iphone:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
@@ -17,5 +17,6 @@ jobs:
           path: iOS/X4Cam.ipa
           retention-days: 3
           if-no-files-found: error
+
 
 
