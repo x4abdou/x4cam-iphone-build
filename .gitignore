@@ -1,0 +1,10 @@
+/target/
+/link/target/
+/Windows/
+/iOS/Lib/
+/iOS/build/
+/iOS/*.ipa
+*.log
+*.xcuserstate
+xcuserdata/
+.DS_Store

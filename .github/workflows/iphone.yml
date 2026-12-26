@@ -1,0 +1,21 @@
+name: Build X4Cam for iPhone
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: |
+          if ! command -v rustup; then curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi
+          bash iOS/build.sh
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: X4Cam-unsigned
+          path: iOS/X4Cam.ipa
+          retention-days: 3
+          if-no-files-found: error
+
+
