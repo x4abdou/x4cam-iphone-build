@@ -24,8 +24,8 @@
  A00000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {
      PRODUCT_BUNDLE_IDENTIFIER = "local.x4abdo.X4Cam";
      PRODUCT_NAME = "X4Cam";
-     MARKETING_VERSION = "1.1";
-     CURRENT_PROJECT_VERSION = "2";
+     MARKETING_VERSION = "1.2";
+     CURRENT_PROJECT_VERSION = "3";
      SWIFT_VERSION = "5.0";
      SWIFT_OBJC_BRIDGING_HEADER = "App/Bridge.h";
      TARGETED_DEVICE_FAMILY = "1";
@@ -48,8 +48,8 @@
  A00000000000000000000019 = {isa = XCBuildConfiguration; buildSettings = {
      PRODUCT_BUNDLE_IDENTIFIER = "local.x4abdo.X4Cam";
      PRODUCT_NAME = "X4Cam";
-     MARKETING_VERSION = "1.1";
-     CURRENT_PROJECT_VERSION = "2";
+     MARKETING_VERSION = "1.2";
+     CURRENT_PROJECT_VERSION = "3";
      SWIFT_VERSION = "5.0";
      SWIFT_OBJC_BRIDGING_HEADER = "App/Bridge.h";
      TARGETED_DEVICE_FAMILY = "1";
