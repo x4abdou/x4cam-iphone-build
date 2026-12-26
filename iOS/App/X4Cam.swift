@@ -47,7 +47,7 @@ struct Monitor: UIViewRepresentable {
                             Text("Zoom")
                             Slider(value: Binding(get: { phone.zoomLevel }, set: { phone.zoom($0) }), in: 1...5, step: 0.1).tint(.mint)
                                 
-                            Text(String(format: "%.1f×", zoom)).monospacedDigit()
+                            Text(String(format: "%.1f×", phone.zoomLevel)).monospacedDigit()
                         }
                     } else if phone.active {
                         VStack(alignment: .leading, spacing: 9) {
