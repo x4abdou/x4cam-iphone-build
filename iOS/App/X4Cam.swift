@@ -22,7 +22,7 @@ struct Monitor: UIViewRepresentable {
 @main struct X4Cam: App {
     @StateObject private var phone = Phone()
     @Environment(\.scenePhase) private var phase
-    @State private var zoom = 1.0
+
     var body: some Scene {
         WindowGroup {
             ScrollView {
@@ -45,8 +45,8 @@ struct Monitor: UIViewRepresentable {
                     if phone.live {
                         HStack {
                             Text("Zoom")
-                            Slider(value: $zoom, in: 1...5, step: 0.1).tint(.mint)
-                                .onChange(of: zoom) { value in phone.zoom(value) }
+                            Slider(value: Binding(get: { phone.zoomLevel }, set: { phone.zoom($0) }), in: 1...5, step: 0.1).tint(.mint)
+                                
                             Text(String(format: "%.1f×", zoom)).monospacedDigit()
                         }
                     } else if phone.active {
@@ -54,11 +54,9 @@ struct Monitor: UIViewRepresentable {
                             Text("WI-FI ADDRESS").font(.caption.bold()).foregroundStyle(.secondary)
                             Text(phone.address).font(.title2.monospaced())
                             Divider()
-                            Text("PAIRING CODE").font(.caption.bold()).foregroundStyle(.secondary)
-                            Text(stride(from: 0, to: phone.code.count, by: 4).map {
-                                String(phone.code.dropFirst($0).prefix(4))
-                            }.joined(separator: " ")).font(.system(.body, design: .monospaced).bold())
-                                .minimumScaleFactor(0.6).lineLimit(1).textSelection(.enabled)
+                            Text("PAIRING PIN").font(.caption.bold()).foregroundStyle(.secondary)
+                            Text(phone.code).font(.system(size: 36, weight: .bold, design: .monospaced))
+                                .tracking(5).textSelection(.enabled)
                         }.padding(18).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
                     }
                     Text(phone.live ? "Keep X4Cam open. Mount your phone horizontally with the charging port on the right." : "Choose Wi-Fi or USB in X4Cam Studio. Use the same network, or connect by cable and trust your PC. Only share the code with your own computer.")
@@ -73,7 +71,7 @@ struct Monitor: UIViewRepresentable {
             }.frame(maxWidth: .infinity).background(Color(red: 0.05, green: 0.06, blue: 0.08))
                 .preferredColorScheme(.dark)
                 .onChange(of: phase) { if $0 == .background { phone.stop() } }
-                .onChange(of: phone.live) { if !$0 { zoom = 1 } }
+                
         }
     }
 }

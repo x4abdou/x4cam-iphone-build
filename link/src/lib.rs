@@ -27,51 +27,103 @@ impl Link {
         self.0.decrypt((&n).into(), b).ok()
     }
 }
-// C ABI for iOS. All calls on a given stream are serialized on the sender queue.
-// Inputs are 20 ASCII hex characters, 32 bytes of challenges, 20 bytes of ciphertext.
+use spake2::{Ed25519Group, Identity, Password, Spake2};
+pub type Pending = Spake2<Ed25519Group>;
+pub fn begin(pin: &[u8], desktop: bool) -> (Pending, Vec<u8>) {
+    let (pwd, a, b) = (
+        Password::new(pin),
+        Identity::new(b"X4Cam2/desktop"),
+        Identity::new(b"X4Cam2/phone"),
+    );
+    if desktop {
+        Pending::start_a(&pwd, &a, &b)
+    } else {
+        Pending::start_b(&pwd, &a, &b)
+    }
+}
+pub struct Session {
+    pub video: Link,
+    pub controls: Link,
+}
+pub fn finish(p: Pending, hello: &[u8]) -> Option<Session> {
+    let key = p.finish(hello).ok()?;
+    Some(Session {
+        video: Link::new("v2:video", &key),
+        controls: Link::new("v2:settings", &key),
+    })
+}
+// All pointers owned by the serial iOS capture queue. Every start consumes its pending exchange.
+#[no_mangle]
+pub unsafe extern "C" fn x4_begin(code: *const u8, hello: *mut u8) -> *mut Pending {
+    let (pending, msg) = begin(slice::from_raw_parts(code, 6), false);
+    assert_eq!(msg.len(), 33);
+    hello.copy_from_nonoverlapping(msg.as_ptr(), 33);
+    Box::into_raw(Box::new(pending))
+}
+#[no_mangle]
+pub unsafe extern "C" fn x4_cancel(p: *mut Pending) {
+    drop(Box::from_raw(p))
+}
 #[no_mangle]
 pub unsafe extern "C" fn x4_start(
-    code: *const u8,
-    salt: *const u8,
+    p: *mut Pending,
     request: *const u8,
     settings: *mut u8,
-) -> *mut Link {
-    let Ok(c) = std::str::from_utf8(slice::from_raw_parts(code, 20)) else {
+) -> *mut Session {
+    let Some(mut s) = finish(*Box::from_raw(p), slice::from_raw_parts(request, 33)) else {
         return std::ptr::null_mut();
     };
-    let mut l = Link::new(c, slice::from_raw_parts(salt, 32));
-    let Some(s) = l.open(slice::from_raw_parts(request, 20)) else {
+    let Some(config) = s.controls.open(slice::from_raw_parts(request.add(33), 20)) else {
         return std::ptr::null_mut();
     };
-    settings.copy_from_nonoverlapping(s.as_ptr(), 4);
-    Box::into_raw(Box::new(l))
+    settings.copy_from_nonoverlapping(config.as_ptr(), 4);
+    Box::into_raw(Box::new(s))
 }
-// Output must have room for len + 20 bytes.
+// Encrypted fixed-size control packet: flags, focus, temperature, tint, EV, ISO, shutter, reserved.
 #[no_mangle]
-pub unsafe extern "C" fn x4_frame(link: *mut Link, src: *const u8, len: usize, out: *mut u8) {
-    let v = (*link).seal(slice::from_raw_parts(src, len));
+pub unsafe extern "C" fn x4_control(p: *mut Session, bytes: *const u8, out: *mut u8) -> u8 {
+    let Some(cfg) = (*p).controls.open(slice::from_raw_parts(bytes, 32)) else {
+        return 0;
+    };
+    out.copy_from_nonoverlapping(cfg.as_ptr(), 16);
+    1
+}
+#[no_mangle]
+pub unsafe extern "C" fn x4_frame(link: *mut Session, src: *const u8, len: usize, out: *mut u8) {
+    let v = (*link).video.seal(slice::from_raw_parts(src, len));
     out.copy_from_nonoverlapping((v.len() as u32).to_be_bytes().as_ptr(), 4);
     out.add(4).copy_from_nonoverlapping(v.as_ptr(), v.len())
 }
 #[no_mangle]
-pub unsafe extern "C" fn x4_free(link: *mut Link) {
+pub unsafe extern "C" fn x4_free(link: *mut Session) {
     drop(Box::from_raw(link))
 }
 #[test]
-fn round_trip() {
+fn pairing_and_controls() {
     unsafe {
-        let c = "0123456789abcdef0123";
-        let salt = [7; 32];
-        let mut client = Link::new(c, &salt);
-        let req = client.seal(&[1, 60, 0, 22]);
-        let mut cfg = [0; 4];
-        let p = x4_start(c.as_ptr(), salt.as_ptr(), req.as_ptr(), cfg.as_mut_ptr());
-        assert!(!p.is_null());
-        assert_eq!(cfg, [1, 60, 0, 22]);
-        let mut out = [0; 23];
-        x4_frame(p, b"xyz".as_ptr(), 3, out.as_mut_ptr());
-        assert_eq!(client.open(&out[4..]).unwrap(), b"xyz");
-        assert!(client.open(&out[4..]).is_none());
-        x4_free(p);
+        for pin in [b"000123", b"912345"] {
+            let mut hello = [0; 33];
+            let p = x4_begin(b"000123".as_ptr(), hello.as_mut_ptr());
+            let (a, mut req) = begin(pin, true);
+            let mut client = finish(a, &hello).unwrap();
+            req.extend(client.controls.seal(&[2, 60, 2, 30]));
+            let mut cfg = [0; 4];
+            let s = x4_start(p, req.as_ptr(), cfg.as_mut_ptr());
+            if pin != b"000123" {
+                assert!(s.is_null());
+                continue;
+            }
+            assert!(!s.is_null());
+            assert_eq!(cfg, [2, 60, 2, 30]);
+            let mut cmd = [0; 16];
+            let msg = client.controls.seal(&[9; 16]);
+            assert_eq!(x4_control(s, msg.as_ptr(), cmd.as_mut_ptr()), 1);
+            assert_eq!(cmd, [9; 16]);
+            assert_eq!(x4_control(s, msg.as_ptr(), cmd.as_mut_ptr()), 0);
+            let mut out = [0; 23];
+            x4_frame(s, b"xyz".as_ptr(), 3, out.as_mut_ptr());
+            assert_eq!(client.video.open(&out[4..]).unwrap(), b"xyz");
+            x4_free(s)
+        }
     }
 }
