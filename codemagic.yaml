@@ -1,0 +1,25 @@
+workflows:
+  x4cam-unsigned:
+    name: X4Cam unsigned iPhone build
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      xcode: latest
+    scripts:
+      - name: Prepare Rust for iPhone
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+          fi
+          rustup toolchain install stable --profile minimal
+      - name: Compile and package without Apple credentials
+        script: |
+          set -euo pipefail
+          export RUSTUP_TOOLCHAIN=stable
+          bash iOS/build.sh
+          unzip -tq iOS/X4Cam.ipa
+          unzip -p iOS/X4Cam.ipa Payload/X4Cam.app/Info.plist | plutil -lint -
+    artifacts:
+      - iOS/X4Cam.ipa
